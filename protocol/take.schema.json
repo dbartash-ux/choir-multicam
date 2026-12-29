@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://choirmulticam.invalid/protocol/take.schema.json",
+  "title": "Choir Multicam take sidecar (take.json)",
+  "description": "Written by the recording phone next to its clip. One per clip. Kept small: derived data (offsets, cut lists) lives in the editor's edit.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sessionId",
+    "takeId",
+    "deviceId",
+    "role",
+    "file",
+    "video",
+    "audio",
+    "clock",
+    "camera"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "sessionId": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}(_[A-Za-z0-9-]+)?$",
+      "description": "YYYY-MM-DD_HHMM[_label], minted by the host when the session is created."
+    },
+    "takeId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique per recording attempt within a session."
+    },
+    "deviceId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable per install (Settings.Secure.ANDROID_ID is fine)."
+    },
+    "deviceLabel": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human label shown to the operator, e.g. 'Pixel 7'."
+    },
+    "role": { "enum": ["host", "client"] },
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "e.g. 'loft-left', 'front-right', 'centre-wide'."
+        },
+        "note": { "type": "string" }
+      }
+    },
+    "file": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Clip file name, relative to this take.json."
+    },
+    "video": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "fps"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "integer", "minimum": 1 },
+        "rotation": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Display rotation in degrees (0/90/180/270). The raw stream is unrotated."
+        },
+        "bitrateBps": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sampleRate", "channels"],
+      "properties": {
+        "sampleRate": { "type": "integer", "minimum": 8000 },
+        "channels": { "type": "integer", "minimum": 1 },
+        "source": { "type": "string", "description": "e.g. 'camcorder' or 'unprocessed'." }
+      }
+    },
+    "clock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "elapsedRealtimeNanosAtStart",
+        "elapsedRealtimeNanosAtStop",
+        "estHostEpochMsAtStart"
+      ],
+      "properties": {
+        "elapsedRealtimeNanosAtStart": { "type": "integer", "minimum": 0 },
+        "elapsedRealtimeNanosAtStop": { "type": "integer", "minimum": 0 },
+        "estHostEpochMsAtStart": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Host wall-clock estimate at recording start; for ordering and naming only."
+        },
+        "hostOffsetMs": {
+          "type": "number",
+          "description": "offset = hostClock - localClock from the NTP-style exchange, in ms (sub-ms precision)."
+        },
+        "rttMs": { "type": "number", "minimum": 0 }
+      }
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exposureLocked", "wbLocked"],
+      "properties": {
+        "exposureLocked": { "type": "boolean" },
+        "wbLocked": { "type": "boolean" },
+        "focusDistanceDiopters": { "type": "number", "minimum": 0 },
+        "lensFacing": { "enum": ["back", "front"] }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Non-fatal problems during capture, e.g. 'audio-focus-lost', 'thermal-throttle'."
+    }
+  }
+}

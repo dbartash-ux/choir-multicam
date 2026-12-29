@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "sessionId": "2026-12-27_1830_evensong",
+  "takeId": "t-7f3a1c9e",
+  "deviceId": "a1b2c3d4e5f60718",
+  "deviceLabel": "Pixel 7 (loft-left)",
+  "role": "client",
+  "position": {
+    "label": "loft-left",
+    "note": "balcony, wide shot of the whole choir"
+  },
+  "file": "clip.mp4",
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "rotation": 0,
+    "bitrateBps": 10000000
+  },
+  "audio": {
+    "sampleRate": 48000,
+    "channels": 2,
+    "source": "camcorder"
+  },
+  "clock": {
+    "elapsedRealtimeNanosAtStart": 123456789000,
+    "elapsedRealtimeNanosAtStop": 234567890000,
+    "estHostEpochMsAtStart": 1798337400000,
+    "hostOffsetMs": -12.4,
+    "rttMs": 2.1
+  },
+  "camera": {
+    "exposureLocked": true,
+    "wbLocked": true,
+    "focusDistanceDiopters": 0.0,
+    "lensFacing": "back"
+  },
+  "issues": []
+}

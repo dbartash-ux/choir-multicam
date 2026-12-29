@@ -1,0 +1,38 @@
+# ---- Android / Gradle ----
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/.kotlin/
+*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# ---- Python (editor) ----
+editor/.venv/
+editor/__pycache__/
+**/__pycache__/
+*.pyc
+editor/.pytest_cache/
+editor/build/
+editor/dist/
+*.egg-info/
+
+# ---- Sessions / media (large binaries never go in git) ----
+sessions/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.m4a
+*.flac
+# ...but keep protocol samples/JSON fixtures
+!protocol/samples/**
+
+# ---- OS / editor cruft ----
+.DS_Store
+Thumbs.db
+*.swp

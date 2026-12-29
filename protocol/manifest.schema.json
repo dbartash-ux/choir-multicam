@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://choirmulticam.invalid/protocol/manifest.schema.json",
+  "title": "Choir Multicam session manifest (manifest.json)",
+  "description": "Written by the host when the session stops. Doubles as the transfer checklist: the editor compares the pulled folders against it and reports missing clips before rendering.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sessionId",
+    "hostDeviceId",
+    "hostEpochMsAtStart",
+    "chirps",
+    "devices"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "sessionId": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}(_[A-Za-z0-9-]+)?$"
+    },
+    "label": { "type": "string", "minLength": 1 },
+    "appVersion": { "type": "string", "minLength": 1 },
+    "hostDeviceId": { "type": "string", "minLength": 1 },
+    "hostEpochMsAtStart": { "type": "integer", "minimum": 0 },
+    "chirps": {
+      "type": "array",
+      "minItems": 2,
+      "description": "Marker chirps played by the host. A right after START, B right before STOP. Source of sample-accurate alignment and drift estimation.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "hostEpochMs"],
+        "properties": {
+          "label": { "enum": ["A", "B"] },
+          "hostElapsedNanos": { "type": "integer", "minimum": 0 },
+          "hostEpochMs": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "songMarkers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "hostEpochMs"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1 },
+          "hostEpochMs": { "type": "integer", "minimum": 0 },
+          "kind": { "enum": ["song-start", "song-end", "note"] }
+        }
+      }
+    },
+    "devices": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["deviceId", "label", "takes"],
+        "properties": {
+          "deviceId": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 },
+          "role": { "enum": ["host", "client"] },
+          "position": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1 },
+              "note": { "type": "string" }
+            }
+          },
+          "takes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["takeId", "file", "sizeBytes", "durationMs"],
+              "properties": {
+                "takeId": { "type": "string", "minLength": 1 },
+                "file": { "type": "string", "minLength": 1 },
+                "sizeBytes": { "type": "integer", "minimum": 0 },
+                "durationMs": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

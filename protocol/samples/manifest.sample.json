@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "sessionId": "2026-12-27_1830_evensong",
+  "label": "Evensong rehearsal",
+  "appVersion": "0.1.0",
+  "hostDeviceId": "host0000000000001",
+  "hostEpochMsAtStart": 1798337400000,
+  "chirps": [
+    {
+      "label": "A",
+      "hostElapsedNanos": 123456789000,
+      "hostEpochMs": 1798337403000
+    },
+    {
+      "label": "B",
+      "hostElapsedNanos": 234567890000,
+      "hostEpochMs": 1798338603000
+    }
+  ],
+  "songMarkers": [
+    {
+      "label": "Song 1 - Ubi caritas",
+      "hostEpochMs": 1798337420000,
+      "kind": "song-start"
+    },
+    {
+      "label": "Song 1 - Ubi caritas",
+      "hostEpochMs": 1798337760000,
+      "kind": "song-end"
+    }
+  ],
+  "devices": [
+    {
+      "deviceId": "host0000000000001",
+      "label": "Pixel 8 (centre)",
+      "role": "host",
+      "position": {
+        "label": "centre-front",
+        "note": "closest to the choir, also plays the chirps"
+      },
+      "takes": [
+        {
+          "takeId": "t-host0001",
+          "file": "clip.mp4",
+          "sizeBytes": 4321000000,
+          "durationMs": 1830000
+        }
+      ]
+    },
+    {
+      "deviceId": "a1b2c3d4e5f60718",
+      "label": "Pixel 7 (loft-left)",
+      "role": "client",
+      "position": {
+        "label": "loft-left",
+        "note": "balcony, wide shot of the whole choir"
+      },
+      "takes": [
+        {
+          "takeId": "t-7f3a1c9e",
+          "file": "clip.mp4",
+          "sizeBytes": 4288000000,
+          "durationMs": 1826000
+        }
+      ]
+    }
+  ]
+}
