@@ -90,7 +90,9 @@ needs no chirp asset — it synthesises it in `AudioTrack`.
 
 ## 5. Control protocol (host ↔ clients)
 
-Transport: WebSocket, one JSON object per text frame, port `8766`.
+Transport: TCP, **one JSON object per line** (newline-delimited), port `8766`
+(`sync/LineTransport.kt`). Both ends are this app and the traffic never leaves
+the LAN, so a WebSocket handshake would buy nothing; framing is just `\n`.
 Discovery: UDP broadcast to `255.255.255.255:8765` every second while the host
 is armed/recording.
 

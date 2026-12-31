@@ -49,7 +49,8 @@ Upgrade path if Python-on-device is ever wanted: Chaquopy, for analysis only.
 
 - **Discovery**: UDP broadcast beacon :8765 every 1 s (mDNS/NSD is flaky on
   some OEM ROMs; broadcast is one file of code and always works on a hotspot).
-- **Control**: WebSocket, JSON frames, port 8766 (OkHttp).
+- **Control**: TCP, newline-delimited JSON, port 8766 (`sync/LineTransport.kt`).
+  LAN-only, both ends ours: no WebSocket handshake and no extra dependency.
 - **Clock**: NTP-style 4-timestamp exchange, a few samples, keep the lowest-RTT
   one. LAN RTT 1–5 ms → offsets good to ~1–3 ms.
 - **Session flow**: `ARM` (pre-warm camera, lock AE/AWB) → `START {t0 = now+3s}`
