@@ -49,4 +49,21 @@ class IdsTest {
         assertEquals("pixel-7-loft-left", Ids.sanitiseLabel("Pixel 7 (loft-left)"))
         assertEquals("centre-wide", Ids.sanitiseLabel("  Centre Wide "))
     }
+
+    @Test
+    fun `two phones of the same model do not share a folder`() {
+        // Same Build.MODEL, different ANDROID_IDs.
+        val a = Ids.deviceDir("a1b2c3d4e5f60718", "Pixel 7")
+        val b = Ids.deviceDir("ffffeeeeddddcccc", "Pixel 7")
+
+        assertEquals("a1b2c3d4-pixel-7", a)
+        assertEquals("ffffeeee-pixel-7", b)
+        assertTrue("device dirs must differ: $a == $b", a != b)
+    }
+
+    @Test
+    fun `device dir survives hostile input`() {
+        assertEquals("nodevice-phone", Ids.deviceDir("", ""))
+        assertEquals("a1b2c3d4-phone", Ids.deviceDir("a1b2c3d4", "  "))
+    }
 }

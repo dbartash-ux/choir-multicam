@@ -11,9 +11,14 @@ Change the schemas and the samples together, in the same commit.
 
 | Artefact | Where | Notes |
 |---|---|---|
-| `clip.mp4` | `Movies/ChoirMulticam/<sessionId>/<deviceLabel>/clip.mp4` | H.264 + AAC, fixed 30 fps, 1920x1080 landscape (activity is `sensorLandscape`) |
-| `take.json` | `Download/ChoirMulticam/<sessionId>/<deviceLabel>/take.json` | per-clip sidecar, schema below |
+| `clip.mp4` | `Movies/ChoirMulticam/<sessionId>/<deviceDir>/clip.mp4` | H.264 + AAC, fixed 30 fps, 1920x1080 landscape (activity is `sensorLandscape`) |
+| `take.json` | `Download/ChoirMulticam/<sessionId>/<deviceDir>/take.json` | per-clip sidecar, schema below |
 | `manifest.json` | `Download/ChoirMulticam/<sessionId>/manifest.json` | written once by the **host** at STOP |
+
+`<deviceDir>` is **`<deviceId[0:8]>-<label slug>`**, e.g. `a1b2c3d4-pixel-7`.
+The id prefix is not cosmetic: two phones of the same model share `Build.MODEL`,
+so without it both would write into the same MediaStore folder when the trees
+are merged on the workstation.
 
 The two roots are separate only because MediaStore will not accept a non-media
 file in the Movies collection. `tools/pull-sessions.sh` merges them back into
@@ -31,10 +36,10 @@ one folder per device when pulling.
 ```
 sessions/<sessionId>/
 ├── manifest.json
-├── host-<deviceId>/clip.mp4        <- from the host phone
-├── host-<deviceId>/take.json
-├── client-<deviceId>/clip.mp4      <- from each client phone
-└── client-<deviceId>/take.json
+├── a1b2c3d4-pixel-7/clip.mp4        <- the host phone
+├── a1b2c3d4-pixel-7/take.json
+├── ffffeeee-pixel-7/clip.mp4        <- each client phone (deviceDir = 8-char id + label)
+└── ffffeeee-pixel-7/take.json
 ```
 
 The editor's `ingest` step compares this tree against `manifest.json` and

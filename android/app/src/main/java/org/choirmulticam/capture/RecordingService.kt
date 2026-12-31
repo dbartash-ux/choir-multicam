@@ -119,7 +119,7 @@ class RecordingService : LifecycleService() {
             Log.w(TAG, "START ignored in phase ${Recorder.state.value.phase}")
             return
         }
-        val options = MediaStoreSink.videoOutputOptions(contentResolver, sessionId, deviceLabel)
+        val options = MediaStoreSink.videoOutputOptions(contentResolver, sessionId, deviceDir)
         Recorder.update { it.copy(phase = Phase.RECORDING, elapsedMs = 0, error = null) }
         notifyState()
         cameraRecorder.start(options) { event -> onVideoEvent(event) }
@@ -201,7 +201,7 @@ class RecordingService : LifecycleService() {
             MediaStoreSink.writeSidecar(
                 resolver = contentResolver,
                 sessionId = sessionId,
-                deviceLabel = deviceLabel,
+                deviceDir = deviceDir,
                 json = TakeMetadata.toJson(facts).toString(2),
             )
         }.onFailure { Log.e(TAG, "Could not write take.json", it) }.getOrNull()
@@ -235,6 +235,10 @@ class RecordingService : LifecycleService() {
 
     private val deviceLabel: String
         get() = Build.MODEL?.takeIf { it.isNotBlank() } ?: "android"
+
+    /** Unique per phone, even when two phones are the same model. */
+    private val deviceDir: String
+        get() = Ids.deviceDir(deviceId(), deviceLabel)
 
     // ---- foreground notification -------------------------------------------
 

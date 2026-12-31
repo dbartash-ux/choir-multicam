@@ -19,43 +19,43 @@ object MediaStoreSink {
 
     const val ROOT_DIR = "ChoirMulticam"
 
-    fun videoRelativePath(sessionId: String, deviceLabel: String): String =
-        "${Environment.DIRECTORY_MOVIES}/$ROOT_DIR/$sessionId/${Ids.sanitiseLabel(deviceLabel)}"
+    fun videoRelativePath(sessionId: String, deviceDir: String): String =
+        "${Environment.DIRECTORY_MOVIES}/$ROOT_DIR/$sessionId/${Ids.sanitiseLabel(deviceDir)}"
 
-    fun sidecarRelativePath(sessionId: String, deviceLabel: String): String =
-        "${Environment.DIRECTORY_DOWNLOADS}/$ROOT_DIR/$sessionId/${Ids.sanitiseLabel(deviceLabel)}"
+    fun sidecarRelativePath(sessionId: String, deviceDir: String): String =
+        "${Environment.DIRECTORY_DOWNLOADS}/$ROOT_DIR/$sessionId/${Ids.sanitiseLabel(deviceDir)}"
 
     /**
      * CameraX output options that write straight into
-     * `Movies/ChoirMulticam/<session>/<device>/clip.mp4`, with CameraX handling
-     * the IS_PENDING lifecycle for us.
+     * `Movies/ChoirMulticam/<session>/<deviceDir>/clip.mp4`, with CameraX
+     * handling the IS_PENDING lifecycle for us.
      */
     fun videoOutputOptions(
         resolver: ContentResolver,
         sessionId: String,
-        deviceLabel: String,
+        deviceDir: String,
     ): MediaStoreOutputOptions {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, "clip.mp4")
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, videoRelativePath(sessionId, deviceLabel))
+            put(MediaStore.Video.Media.RELATIVE_PATH, videoRelativePath(sessionId, deviceDir))
         }
         return MediaStoreOutputOptions.Builder(resolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values)
             .build()
     }
 
-    /** Writes `take.json` into `Download/ChoirMulticam/<session>/<device>/`. */
+    /** Writes `take.json` into `Download/ChoirMulticam/<session>/<deviceDir>/`. */
     fun writeSidecar(
         resolver: ContentResolver,
         sessionId: String,
-        deviceLabel: String,
+        deviceDir: String,
         json: String,
     ): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, "take.json")
             put(MediaStore.Downloads.MIME_TYPE, "application/json")
-            put(MediaStore.Downloads.RELATIVE_PATH, sidecarRelativePath(sessionId, deviceLabel))
+            put(MediaStore.Downloads.RELATIVE_PATH, sidecarRelativePath(sessionId, deviceDir))
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: error("MediaStore insert failed for take.json")

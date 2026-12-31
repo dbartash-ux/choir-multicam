@@ -32,4 +32,15 @@ object Ids {
     /** Lowercase `[a-z0-9-]` label safe for a MediaStore RELATIVE_PATH segment. */
     fun sanitiseLabel(raw: String): String =
         raw.trim().lowercase(Locale.US).replace(NOT_ALNUM, "-").trim('-')
+
+    /**
+     * Folder name for one phone inside a session: `<deviceId[0:8]>-<label slug>`.
+     * The id prefix matters: two phones of the same model share `Build.MODEL`,
+     * and without it their clips would land in the same MediaStore folder.
+     */
+    fun deviceDir(deviceId: String, deviceLabel: String): String {
+        val id = sanitiseLabel(deviceId).take(8).ifEmpty { "nodevice" }
+        val label = sanitiseLabel(deviceLabel).ifEmpty { "phone" }
+        return "$id-$label"
+    }
 }
