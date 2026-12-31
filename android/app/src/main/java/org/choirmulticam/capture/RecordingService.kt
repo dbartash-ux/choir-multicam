@@ -199,7 +199,7 @@ class RecordingService : LifecycleService() {
 
         val sidecarUri = runCatching {
             MediaStoreSink.writeSidecar(
-                contentResolver = contentResolver,
+                resolver = contentResolver,
                 sessionId = sessionId,
                 deviceLabel = deviceLabel,
                 json = TakeMetadata.toJson(facts).toString(2),

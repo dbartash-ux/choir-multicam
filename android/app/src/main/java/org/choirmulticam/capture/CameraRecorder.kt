@@ -12,7 +12,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
-import androidx.camera.video.OutputOptions
+import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recording
@@ -108,7 +108,7 @@ class CameraRecorder(
         }.onFailure { Log.w(TAG, "Could not lock white balance", it) }
     }
 
-    fun start(outputOptions: OutputOptions, onEvent: (VideoRecordEvent) -> Unit): Recording {
+    fun start(outputOptions: MediaStoreOutputOptions, onEvent: (VideoRecordEvent) -> Unit): Recording {
         val capture = videoCapture ?: error("CameraRecorder.start() called before bind()")
         val rec = capture.output
             .prepareRecording(context, outputOptions)
