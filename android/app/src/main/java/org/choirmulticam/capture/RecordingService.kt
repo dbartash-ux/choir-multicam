@@ -1,0 +1,297 @@
+package org.choirmulticam.capture
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import androidx.camera.video.VideoRecordEvent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.choirmulticam.MainActivity
+import org.choirmulticam.core.Clock
+import org.choirmulticam.core.Ids
+import org.choirmulticam.session.TakeClock
+import org.choirmulticam.session.TakeFacts
+import org.choirmulticam.session.TakeMetadata
+import java.time.LocalDateTime
+
+/**
+ * Foreground service that owns the camera and the recording.
+ *
+ * Being a [LifecycleService] is the point: CameraX binds to *this* lifecycle,
+ * which stays STARTED while the activity is stopped, so the take keeps running
+ * with the screen off (Phase 1 exit criterion).
+ */
+class RecordingService : LifecycleService() {
+
+    private lateinit var cameraRecorder: CameraRecorder
+    private var ticker: Job? = null
+
+    private var sessionId: String = ""
+    private var positionLabel: String = "centre-wide"
+    private var takeId: String = ""
+    private var startNanos: Long = 0L
+    private var startEpochMs: Long = 0L
+    private val issues = mutableListOf<String>()
+
+    override fun onCreate() {
+        super.onCreate()
+        cameraRecorder = CameraRecorder(this, this)
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Recording", NotificationManager.IMPORTANCE_LOW),
+        )
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        // Every startForegroundService() call must be answered with startForeground().
+        startForegroundCompat(notificationFor(Recorder.state.value.phase))
+
+        when (intent?.action) {
+            ACTION_ARM -> arm(intent)
+            ACTION_START -> beginRecording()
+            ACTION_STOP -> endRecording()
+            ACTION_RELEASE -> release()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        ticker?.cancel()
+        cameraRecorder.unbind()
+        super.onDestroy()
+    }
+
+    // ---- commands ---------------------------------------------------------
+
+    private fun arm(intent: Intent) {
+        sessionId = intent.getStringExtra(EXTRA_SESSION_ID)
+            ?: Ids.newSessionId(LocalDateTime.now())
+        positionLabel = intent.getStringExtra(EXTRA_POSITION_LABEL) ?: positionLabel
+        takeId = Ids.newTakeId()
+        issues.clear()
+
+        Recorder.update {
+            it.copy(
+                phase = Phase.PREPARING,
+                sessionId = sessionId,
+                takeId = takeId,
+                positionLabel = positionLabel,
+                elapsedMs = 0,
+                videoUri = null,
+                sidecarUri = null,
+                issues = emptyList(),
+                error = null,
+            )
+        }
+        notifyState()
+
+        lifecycleScope.launch {
+            try {
+                val preview = cameraRecorder.bind()
+                Recorder.update { it.copy(preview = preview) }
+                // Let AE/AWB settle before freezing white balance.
+                delay(ARM_SETTLE_MS)
+                cameraRecorder.lockWhiteBalance()
+                Recorder.update { it.copy(phase = Phase.ARMED) }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Arming failed", t)
+                Recorder.update { it.copy(phase = Phase.ERROR, error = t.message ?: t.toString()) }
+            }
+            notifyState()
+        }
+    }
+
+    private fun beginRecording() {
+        if (Recorder.state.value.phase != Phase.ARMED) {
+            Log.w(TAG, "START ignored in phase ${Recorder.state.value.phase}")
+            return
+        }
+        val options = MediaStoreSink.videoOutputOptions(contentResolver, sessionId, deviceLabel)
+        Recorder.update { it.copy(phase = Phase.RECORDING, elapsedMs = 0, error = null) }
+        notifyState()
+        cameraRecorder.start(options) { event -> onVideoEvent(event) }
+        // In Phase 2 the host plays marker A here, synchronised across phones;
+        // for the single-phone milestone a local chirp already gives Phase 3
+        // something to detect.
+        ChirpPlayer.play(this)
+        startTicker()
+    }
+
+    private fun endRecording() {
+        if (Recorder.state.value.phase != Phase.RECORDING) return
+        ticker?.cancel()
+        Recorder.update { it.copy(phase = Phase.FINALIZING) }
+        notifyState()
+        cameraRecorder.stop()
+    }
+
+    private fun release() {
+        ticker?.cancel()
+        cameraRecorder.unbind()
+        Recorder.reset()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    // ---- recording events -------------------------------------------------
+
+    private fun onVideoEvent(event: VideoRecordEvent) {
+        when (event) {
+            is VideoRecordEvent.Start -> {
+                startNanos = Clock.elapsedRealtimeNanos()
+                startEpochMs = Clock.epochMs()
+                Recorder.update { it.copy(phase = Phase.RECORDING, elapsedMs = 0) }
+                notifyState()
+            }
+
+            is VideoRecordEvent.Status -> {
+                val elapsedFromStats = event.recordingStats.recordedDurationNanos / 1_000_000
+                Recorder.update { it.copy(elapsedMs = elapsedFromStats) }
+            }
+
+            is VideoRecordEvent.Finalize -> finalizeTake(event)
+
+            else -> Unit
+        }
+    }
+
+    private fun finalizeTake(event: VideoRecordEvent.Finalize) {
+        ticker?.cancel()
+        val stopNanos = Clock.elapsedRealtimeNanos()
+        if (event.hasError()) {
+            issues += "finalize-error-${event.error}"
+            Log.w(TAG, "Finalize error ${event.error}", event.cause)
+        }
+
+        val videoUri = event.outputResults.outputUri
+        val facts = TakeFacts(
+            sessionId = sessionId,
+            takeId = takeId,
+            deviceId = deviceId(),
+            deviceLabel = deviceLabel,
+            role = "host",
+            file = "clip.mp4",
+            positionLabel = positionLabel,
+            config = CaptureConfig(),
+            rotation = cameraRecorder.targetRotationDegrees(),
+            clock = TakeClock(
+                elapsedRealtimeNanosAtStart = startNanos,
+                elapsedRealtimeNanosAtStop = stopNanos,
+                estHostEpochMsAtStart = startEpochMs,
+            ),
+            exposureLocked = false,
+            wbLocked = cameraRecorder.wbLocked,
+            issues = issues.toList(),
+        )
+
+        val sidecarUri = runCatching {
+            MediaStoreSink.writeSidecar(
+                contentResolver = contentResolver,
+                sessionId = sessionId,
+                deviceLabel = deviceLabel,
+                json = TakeMetadata.toJson(facts).toString(2),
+            )
+        }.onFailure { Log.e(TAG, "Could not write take.json", it) }.getOrNull()
+
+        Recorder.update {
+            it.copy(
+                phase = if (event.hasError()) Phase.ERROR else Phase.SAVED,
+                videoUri = videoUri.toString(),
+                sidecarUri = sidecarUri?.toString(),
+                issues = issues.toList(),
+                error = if (event.hasError()) "Finalize error ${event.error}" else null,
+            )
+        }
+        notifyState()
+    }
+
+    private fun startTicker() {
+        ticker?.cancel()
+        ticker = lifecycleScope.launch {
+            while (isActive) {
+                delay(TICK_MS)
+                Recorder.update { it.copy(elapsedMs = it.elapsedMs + TICK_MS) }
+            }
+        }
+    }
+
+    // ---- device identity ---------------------------------------------------
+
+    private fun deviceId(): String =
+        Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
+
+    private val deviceLabel: String
+        get() = Build.MODEL?.takeIf { it.isNotBlank() } ?: "android"
+
+    // ---- foreground notification -------------------------------------------
+
+    private fun startForegroundCompat(notification: Notification) {
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+        )
+    }
+
+    private fun notifyState() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(NOTIFICATION_ID, notificationFor(Recorder.state.value.phase))
+    }
+
+    private fun notificationFor(phase: Phase): Notification {
+        val s = Recorder.state.value
+        val text = when (phase) {
+            Phase.IDLE -> "Idle"
+            Phase.PREPARING -> "Preparing camera…"
+            Phase.ARMED -> "Armed — ${s.sessionId ?: ""}"
+            Phase.RECORDING -> "Recording — ${s.sessionId ?: ""} (${s.elapsedMs / 1000} s)"
+            Phase.FINALIZING -> "Saving take…"
+            Phase.SAVED -> "Saved — ${s.sessionId ?: ""}"
+            Phase.ERROR -> "Error: ${s.error ?: "unknown"}"
+        }
+        val tapIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.presence_video_online)
+            .setContentTitle("Choir Multicam")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(tapIntent)
+            .build()
+    }
+
+    companion object {
+        const val ACTION_ARM = "org.choirmulticam.action.ARM"
+        const val ACTION_START = "org.choirmulticam.action.START"
+        const val ACTION_STOP = "org.choirmulticam.action.STOP"
+        const val ACTION_RELEASE = "org.choirmulticam.action.RELEASE"
+        const val EXTRA_SESSION_ID = "sessionId"
+        const val EXTRA_POSITION_LABEL = "positionLabel"
+
+        private const val TAG = "ChoirService"
+        private const val CHANNEL_ID = "recording"
+        private const val NOTIFICATION_ID = 1
+        private const val ARM_SETTLE_MS = 1_500L
+        private const val TICK_MS = 500L
+    }
+}

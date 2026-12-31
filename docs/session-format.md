@@ -11,7 +11,7 @@ Change the schemas and the samples together, in the same commit.
 
 | Artefact | Where | Notes |
 |---|---|---|
-| `clip.mp4` | `Movies/ChoirMulticam/<sessionId>/<deviceLabel>/clip.mp4` | H.264 + AAC, fixed 30 fps, 1920x1080 |
+| `clip.mp4` | `Movies/ChoirMulticam/<sessionId>/<deviceLabel>/clip.mp4` | H.264 + AAC, fixed 30 fps, 1920x1080 landscape (activity is `sensorLandscape`) |
 | `take.json` | `Download/ChoirMulticam/<sessionId>/<deviceLabel>/take.json` | per-clip sidecar, schema below |
 | `manifest.json` | `Download/ChoirMulticam/<sessionId>/manifest.json` | written once by the **host** at STOP |
 

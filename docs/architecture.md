@@ -24,11 +24,18 @@ Upgrade path if Python-on-device is ever wanted: Chaquopy, for analysis only.
 ### 2.1 Recorder (`capture/`)
 
 - CameraX `VideoCapture` + `Recorder`, fixed **1920x1080 @ 30 fps**, ~10 Mbps,
-  H.264 + AAC 48 kHz.
+  H.264 + AAC 48 kHz. `minSdk 29` (Android 10) — needed for `MediaStore.Downloads`
+  sidecars and `foregroundServiceType="camera|microphone"`.
 - `Camera2Interop` for `CONTROL_AE_TARGET_FPS_RANGE=[30,30]` and AWB lock; AE
   stays automatic (venue lighting changes), optionally locked by the operator.
+  AWB is locked ~1.5 s after arming, once AE/AWB have converged.
+- Activity is locked to `sensorLandscape`, so every phone records landscape
+  1920x1080 — the shape the editor normalises to.
 - Foreground service, types `camera|microphone` (+ `dataSync` only when
   upload returns). Started from the foreground, with a persistent notification.
+  It is a `LifecycleService` and CameraX binds to **its** lifecycle, not the
+  activity's — CameraX releases the camera when its lifecycle owner drops below
+  STARTED, which would stop a take the moment the screen goes off.
 - **One long take per phone per session.** No per-song start/stop: fewer
   start jitters, no missed starts. Cuts happen in post from markers.
   Storage ≈ 4.5 GB/h/phone → pre-flight free-space check (≥ 2× estimate).
@@ -120,7 +127,7 @@ to package + signing SHA-1). Account model still to be decided (see ADR-001).
 | Phase | Scope | Exit criteria | Est. |
 |---|---|---|---|
 | **0. Skeleton + CI** ✅ | repo, hand-written Gradle project, `android.yml`, hello Compose APK, protocol schemas + contract test | APK from the `debug-latest` release installs & opens on 2 phones; `testDebugUnitTest` green | ½ day |
-| **1. Single-phone recorder** | CameraX 1080p30 `Recorder`, FGS `camera\|microphone`, fixed 30 fps + AE/AWB lock, MediaStore output, `take.json`, chirp player (debug), storage pre-flight, take list | 30 min screen-off take → `clip.mp4` + `take.json` pulled by `adb`, chirp audible, phone stays cool | 2–3 days |
+| **1. Single-phone recorder** ✅ | CameraX 1080p30 `Recorder`, FGS `camera\|microphone`, fixed 30 fps + AWB lock, MediaStore output, `take.json`, chirp player, take list | 30 min screen-off take → `clip.mp4` + `take.json` pulled by `adb`, chirp audible, phone stays cool | 2–3 days |
 | **2. Multi-device sync** | UDP discovery + WebSocket control + `ClockSync` + `ARM/START/STOP/MARK` + host/client UI + manifest aggregation; `tools/pull-sessions.sh`, `tools/check-sync.py` | 3 phones start within 0.5 s; both chirps on every phone; pulled folder matches manifest | 3–4 days |
 | **3. Editor MVP** | ingest, sync (chirp matched filter + drift), detect songs, trim, loudnorm; audio-only analysis + `--proxy` | one command → per-song synced, trimmed, normalised video; offsets **< 5 ms**; runs on the Chromebook | 3–4 days |
 | **4. Auto-cuts** | onset-snapped cut list, camera rotation, `zoompan` at 2× + downscale, `xfade`, chapters, `edit.json` override loop | one command → multi-cam song with smooth pans, cuts on musical boundaries | 4–6 days |

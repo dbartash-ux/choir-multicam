@@ -4,8 +4,9 @@ Record a choir performance on several Android phones at once, sync the footage,
 and hand the result to an automated editing pipeline that produces a cut,
 colour-matched, loudness-normalised multi-camera video.
 
-**Status: Phase 0 — build skeleton.** The APK is a placeholder screen; the
-protocol contract, Gradle skeleton and CI are in place.
+**Status: Phase 1 — single-phone recorder.** The app arms the camera, records
+1080p30 to `Movies/ChoirMulticam/`, writes a `take.json` sidecar and plays the
+calibration chirp. Multi-phone sync (Phase 2) and the editor (Phase 3+) are next.
 
 ## Repository layout
 
