@@ -51,6 +51,9 @@ class CameraRecorder(
     var wbLocked: Boolean = false
         private set
 
+    private var uiSurfaceProvider: Preview.SurfaceProvider? = null
+    private var displayInteractive: Boolean = true
+
     /** Binds the back camera with a preview and an FHD video capture. */
     suspend fun bind(): Preview {
         val provider = awaitProvider()
@@ -92,7 +95,53 @@ class CameraRecorder(
             )
         }.onFailure { Log.w(TAG, "Could not fix the frame rate", it) }
 
+        // Give the preview edge a provider straight away: the UI's surface if
+        // there is one and the display is on, otherwise decline it.
+        applyPreviewSurface()
         return preview
+    }
+
+    /**
+     * The activity's preview surface (null when it has none), and whether the
+     * display is on.
+     *
+     * This is the fix for the Phase 1 device finding: on a Galaxy S22 Ultra the
+     * video track only got frames while the display was on (2 010 frames over
+     * 30 minutes; audio ran the whole time). The PreviewView surface is
+     * destroyed when the display turns off, which stalled the camera session.
+     * Declining the surface ([SurfaceRequest.willNotProvideSurface]) lets
+     * CameraX rebuild the session without the preview edge instead of hanging
+     * on a dead one.
+     */
+    fun setUiSurfaceProvider(provider: Preview.SurfaceProvider?) {
+        if (provider === uiSurfaceProvider) return
+        uiSurfaceProvider = provider
+        applyPreviewSurface()
+    }
+
+    fun onDisplayInteractive(interactive: Boolean) {
+        if (interactive == displayInteractive) return
+        displayInteractive = interactive
+        applyPreviewSurface()
+    }
+
+    private fun applyPreviewSurface() {
+        val preview = preview ?: return
+        val ui = uiSurfaceProvider
+        if (displayInteractive && ui != null) {
+            preview.setSurfaceProvider(mainExecutor, ui)
+        } else {
+            preview.setSurfaceProvider(mainExecutor) { request -> request.willNotProvideSurface() }
+        }
+    }
+
+    /** Reports CameraState transitions (OPEN / CLOSED / PENDING_OPEN …) for the diagnostics log. */
+    fun observeCameraState(onState: (String) -> Unit) {
+        val camera = camera ?: return
+        camera.cameraInfo.cameraState.observe(lifecycleOwner) { state ->
+            val error = state.error?.let { " error=${it.code}" }.orEmpty()
+            onState("${state.type.name}$error")
+        }
     }
 
     /** Call a moment after [bind] so AE/AWB converge, then freeze white balance. */
@@ -139,6 +188,8 @@ class CameraRecorder(
         videoCapture = null
         preview = null
         wbLocked = false
+        uiSurfaceProvider = null
+        displayInteractive = true
     }
 
     private suspend fun awaitProvider(): ProcessCameraProvider = suspendCancellableCoroutine { cont ->

@@ -40,9 +40,15 @@ android {
     }
 
     testOptions {
-        unitTests.all {
-            // Gives JVM unit tests access to protocol/ at the repo root.
-            it.systemProperty("repoRoot", rootProject.projectDir.parentFile.absolutePath)
+        unitTests {
+            // SessionLog calls android.util.Log; with default values the stub
+            // returns 0 instead of throwing, so the line-format logic is
+            // testable on the JVM.
+            isReturnDefaultValues = true
+            all {
+                // Gives JVM unit tests access to protocol/ at the repo root.
+                it.systemProperty("repoRoot", rootProject.projectDir.parentFile.absolutePath)
+            }
         }
     }
 }

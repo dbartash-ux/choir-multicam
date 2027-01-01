@@ -13,6 +13,7 @@ Change the schemas and the samples together, in the same commit.
 |---|---|---|
 | `clip.mp4` | `Movies/ChoirMulticam/<sessionId>/<deviceDir>/clip.mp4` | H.264 + AAC, fixed 30 fps, 1920x1080 landscape (activity is `sensorLandscape`) |
 | `take.json` | `Download/ChoirMulticam/<sessionId>/<deviceDir>/take.json` | per-clip sidecar, schema below |
+| `session.log` | `Download/ChoirMulticam/<sessionId>/<deviceDir>/session.log` | on-device diagnostics (not part of the contract; ignore in the editor) |
 | `manifest.json` | `Download/ChoirMulticam/<sessionId>/manifest.json` | written once by the **host** at STOP |
 
 `<deviceDir>` is **`<deviceId[0:8]>-<label slug>`**, e.g. `a1b2c3d4-pixel-7`.

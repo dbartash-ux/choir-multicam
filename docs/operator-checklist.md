@@ -8,6 +8,10 @@ the developer.
 - [ ] Every phone has the **same build** installed (open the `debug-latest`
       release page → download the APK → allow install from unknown apps).
 - [ ] Every phone: Settings → Apps → Choir Multicam → **Battery: Unrestricted**.
+      On One UI also check Settings → Battery → **Background usage limits** and
+      make sure the app is not in *Sleeping apps* / *Deep sleeping apps*.
+- [ ] Every phone: at least **4 GB free** (a 30-minute take is ~2 GB; the app
+      refuses to arm below 1 GB free and flags `low-storage` below 4 GB).
 - [ ] Every phone: **Do Not Disturb ON**, and **do not receive phone calls** on
       the recording phones (a call can kill the audio track). Airplane mode +
       Wi-Fi is the safest combination.
@@ -47,6 +51,10 @@ the developer.
       `adb connect <phone-ip>:5555`.
 - [ ] `tools/pull-sessions.sh <sessionId>` prints whether the pulled folder
       matches `manifest.json` (expected clips found / missing / size mismatch).
+- [ ] Pull `session.log` from each phone as well
+      (`Download/ChoirMulticam/<sessionId>/<deviceDir>/session.log`). It is the
+      only log there is when no adb is set up, and it says what the camera and
+      the encoder did during the take (screen on/off, byte rate, stalls).
 - [ ] Do **not** delete takes from the phones until the editor has produced the
       final video.
 - [ ] Keep the phones' `Movies/ChoirMulticam/<sessionId>/` and

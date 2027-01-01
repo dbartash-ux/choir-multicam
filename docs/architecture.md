@@ -44,6 +44,22 @@ Upgrade path if Python-on-device is ever wanted: Chaquopy, for analysis only.
   (see `docs/session-format.md` for why).
 - Records `SystemClock.elapsedRealtimeNanos()` on `VideoRecordEvent.Start` and
   on `Finalize`.
+- **Screen-off handling** (from the Phase 1 device run on a Galaxy S22 Ultra:
+  the video track only got frames while the display was on — 2 010 frames in
+  30 min — while audio ran continuously): the *service* owns the preview
+  surface. When `PowerManager.isInteractive` goes false it sets a provider that
+  declines the surface (`SurfaceRequest.willNotProvideSurface()`) so CameraX
+  rebuilds the session without the preview edge, and restores the UI provider
+  on wake. `Recorder.attachUiSurface()` is how the activity hands over its
+  `PreviewView` provider.
+- **`session.log`** — on-device diagnostics next to `take.json` (device info,
+  screen state, `CameraState` transitions, encoder byte counter every 5 s,
+  stall/resume markers, finalize). The Phase 1 setup has no `adb logcat`, so
+  this is the log.
+- **Stall detection** — `VideoStallDetector` flags `video-stalled@<sec>s` in
+  `take.json` `issues` when `numBytesRecorded` stops growing for 3 s.
+- **Storage pre-flight** — `StatFs` at Arm: refuses below 1 GiB, warns below
+  4 GiB (`low-storage:<n>MB` issue).
 
 ### 2.2 Coordination (`sync/`)
 

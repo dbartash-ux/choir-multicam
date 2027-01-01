@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.PowerManager
+import android.os.StatFs
 import android.provider.Settings
 import android.util.Log
 import androidx.camera.video.VideoRecordEvent
@@ -21,6 +23,7 @@ import kotlinx.coroutines.launch
 import org.choirmulticam.MainActivity
 import org.choirmulticam.core.Clock
 import org.choirmulticam.core.Ids
+import org.choirmulticam.session.SessionLog
 import org.choirmulticam.session.TakeClock
 import org.choirmulticam.session.TakeFacts
 import org.choirmulticam.session.TakeMetadata
@@ -36,6 +39,7 @@ import java.time.LocalDateTime
 class RecordingService : LifecycleService() {
 
     private lateinit var cameraRecorder: CameraRecorder
+    private lateinit var powerManager: PowerManager
     private var ticker: Job? = null
 
     private var sessionId: String = ""
@@ -45,9 +49,16 @@ class RecordingService : LifecycleService() {
     private var startEpochMs: Long = 0L
     private val issues = mutableListOf<String>()
 
+    private var diag: SessionLog = SessionLog.noop()
+    private val stall = VideoStallDetector(stallAfterMs = STALL_AFTER_MS)
+    private var lastInteractive: Boolean? = null
+    private var lastBytes: Long = 0L
+    private var lastBytesLoggedAtMs: Long = 0L
+
     override fun onCreate() {
         super.onCreate()
         cameraRecorder = CameraRecorder(this, this)
+        powerManager = getSystemService(PowerManager::class.java)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Recording", NotificationManager.IMPORTANCE_LOW),
@@ -70,6 +81,8 @@ class RecordingService : LifecycleService() {
 
     override fun onDestroy() {
         ticker?.cancel()
+        diag.log("SERVICE destroyed")
+        diag.close()
         cameraRecorder.unbind()
         super.onDestroy()
     }
@@ -82,6 +95,32 @@ class RecordingService : LifecycleService() {
         positionLabel = intent.getStringExtra(EXTRA_POSITION_LABEL) ?: positionLabel
         takeId = Ids.newTakeId()
         issues.clear()
+        stall.reset()
+        lastBytes = 0L
+        lastBytesLoggedAtMs = 0L
+
+        diag.close()
+        diag = SessionLog.open(contentResolver, sessionId, deviceDir)
+        diag.log(
+            "ARM manufacturer=${Build.MANUFACTURER} model=${Build.MODEL} sdk=${Build.VERSION.SDK_INT} " +
+                "session=$sessionId deviceId=${deviceId()} deviceDir=$deviceDir",
+        )
+
+        // Storage pre-flight: 1080p30 is ~4.5 GB/hour.
+        val free = freeBytes()
+        diag.log("free-storage=${free / 1_048_576}MB")
+        if (free < MIN_FREE_BYTES) {
+            val message = "not enough free space: ${free / 1_048_576} MB (need ${MIN_FREE_BYTES / 1_048_576} MB)"
+            diag.log("ARM refused: $message")
+            Recorder.update {
+                it.copy(phase = Phase.ERROR, sessionId = sessionId, error = message, issues = emptyList())
+            }
+            notifyState()
+            return
+        }
+        if (free < WARN_FREE_BYTES) {
+            issues += "low-storage:${free / 1_048_576}MB"
+        }
 
         Recorder.update {
             it.copy(
@@ -92,7 +131,7 @@ class RecordingService : LifecycleService() {
                 elapsedMs = 0,
                 videoUri = null,
                 sidecarUri = null,
-                issues = emptyList(),
+                issues = issues.toList(),
                 error = null,
             )
         }
@@ -102,17 +141,30 @@ class RecordingService : LifecycleService() {
             try {
                 val preview = cameraRecorder.bind()
                 Recorder.update { it.copy(preview = preview) }
+                cameraRecorder.observeCameraState { state -> diag.log("cameraState=$state") }
+                cameraRecorder.setUiSurfaceProvider(Recorder.uiSurfaceProvider)
+                lastInteractive = powerManager.isInteractive
+                cameraRecorder.onDisplayInteractive(lastInteractive == true)
+                diag.log("camera bound interactive=$lastInteractive uiSurface=${Recorder.uiSurfaceProvider != null}")
+                startHousekeeping()
+
                 // Let AE/AWB settle before freezing white balance.
                 delay(ARM_SETTLE_MS)
                 cameraRecorder.lockWhiteBalance()
+                diag.log("awbLocked=${cameraRecorder.wbLocked}")
                 Recorder.update { it.copy(phase = Phase.ARMED) }
             } catch (t: Throwable) {
                 Log.e(TAG, "Arming failed", t)
+                diag.log("arm failed: $t")
                 Recorder.update { it.copy(phase = Phase.ERROR, error = t.message ?: t.toString()) }
             }
             notifyState()
         }
     }
+
+    private fun freeBytes(): Long = runCatching {
+        StatFs(filesDir.absolutePath).availableBytes
+    }.getOrDefault(Long.MAX_VALUE)
 
     private fun beginRecording() {
         if (Recorder.state.value.phase != Phase.ARMED) {
@@ -122,17 +174,17 @@ class RecordingService : LifecycleService() {
         val options = MediaStoreSink.videoOutputOptions(contentResolver, sessionId, deviceDir)
         Recorder.update { it.copy(phase = Phase.RECORDING, elapsedMs = 0, error = null) }
         notifyState()
+        diag.log("START")
         cameraRecorder.start(options) { event -> onVideoEvent(event) }
         // In Phase 2 the host plays marker A here, synchronised across phones;
         // for the single-phone milestone a local chirp already gives Phase 3
         // something to detect.
         ChirpPlayer.play(this)
-        startTicker()
     }
 
     private fun endRecording() {
         if (Recorder.state.value.phase != Phase.RECORDING) return
-        ticker?.cancel()
+        diag.log("STOP requested")
         Recorder.update { it.copy(phase = Phase.FINALIZING) }
         notifyState()
         cameraRecorder.stop()
@@ -140,6 +192,8 @@ class RecordingService : LifecycleService() {
 
     private fun release() {
         ticker?.cancel()
+        diag.log("RELEASE")
+        diag.close()
         cameraRecorder.unbind()
         Recorder.reset()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -154,12 +208,14 @@ class RecordingService : LifecycleService() {
                 startNanos = Clock.elapsedRealtimeNanos()
                 startEpochMs = Clock.epochMs()
                 Recorder.update { it.copy(phase = Phase.RECORDING, elapsedMs = 0) }
+                diag.log("record-start recordedDurationNanos=${event.recordingStats.recordedDurationNanos}")
                 notifyState()
             }
 
             is VideoRecordEvent.Status -> {
-                val elapsedFromStats = event.recordingStats.recordedDurationNanos / 1_000_000
-                Recorder.update { it.copy(elapsedMs = elapsedFromStats) }
+                val stats = event.recordingStats
+                lastBytes = stats.numBytesRecorded
+                Recorder.update { it.copy(elapsedMs = stats.recordedDurationNanos / 1_000_000) }
             }
 
             is VideoRecordEvent.Finalize -> finalizeTake(event)
@@ -171,6 +227,7 @@ class RecordingService : LifecycleService() {
     private fun finalizeTake(event: VideoRecordEvent.Finalize) {
         ticker?.cancel()
         val stopNanos = Clock.elapsedRealtimeNanos()
+        diag.log("FINALIZE error=${event.error} bytes=$lastBytes stalled=${stall.isStalled}")
         if (event.hasError()) {
             issues += "finalize-error-${event.error}"
             Log.w(TAG, "Finalize error ${event.error}", event.cause)
@@ -216,17 +273,61 @@ class RecordingService : LifecycleService() {
             )
         }
         notifyState()
+        diag.log("saved video=$videoUri sidecar=$sidecarUri issues=${issues.toList()}")
+        diag.close()
     }
 
-    private fun startTicker() {
+    /**
+     * Runs from ARM until the take is finalized. It is the only place that
+     * watches the display state, so screen-off handling works in every phase
+     * (armed, recording, even during the finalize wait).
+     */
+    private fun startHousekeeping() {
         ticker?.cancel()
         ticker = lifecycleScope.launch {
             while (isActive) {
                 delay(TICK_MS)
-                Recorder.update { it.copy(elapsedMs = it.elapsedMs + TICK_MS) }
+                val nowMs = Clock.elapsedRealtimeNanos() / 1_000_000
+
+                val interactive = powerManager.isInteractive
+                if (interactive != lastInteractive) {
+                    lastInteractive = interactive
+                    cameraRecorder.onDisplayInteractive(interactive)
+                    diag.log("display interactive=$interactive")
+                }
+
+                // The UI may attach/detach its PreviewView at any time; the
+                // setter ignores unchanged providers.
+                cameraRecorder.setUiSurfaceProvider(Recorder.uiSurfaceProvider)
+
+                if (Recorder.state.value.phase == Phase.RECORDING) {
+                    Recorder.update { it.copy(elapsedMs = it.elapsedMs + TICK_MS) }
+
+                    if (nowMs - lastBytesLoggedAtMs >= BYTES_LOG_MS) {
+                        lastBytesLoggedAtMs = nowMs
+                        diag.log("status bytes=$lastBytes stalled=${stall.isStalled}")
+                    }
+
+                    when (val transition = stall.onBytes(lastBytes, nowMs)) {
+                        is VideoStallDetector.Transition.Stalled -> {
+                            val atSec = secondsSinceStart(nowMs)
+                            issues += "video-stalled@${atSec}s"
+                            diag.log("VIDEO STALLED at ${atSec}s bytes=$lastBytes")
+                            notifyState()
+                        }
+
+                        is VideoStallDetector.Transition.Resumed ->
+                            diag.log("video resumed at ${secondsSinceStart(nowMs)}s bytes=$lastBytes")
+
+                        null -> Unit
+                    }
+                }
             }
         }
     }
+
+    private fun secondsSinceStart(nowMs: Long): Long =
+        if (startNanos == 0L) 0L else (nowMs - startNanos / 1_000_000) / 1000
 
     // ---- device identity ---------------------------------------------------
 
@@ -297,5 +398,13 @@ class RecordingService : LifecycleService() {
         private const val NOTIFICATION_ID = 1
         private const val ARM_SETTLE_MS = 1_500L
         private const val TICK_MS = 500L
+
+        /** Video counts as stalled after this long without new bytes (ticker-driven). */
+        private const val STALL_AFTER_MS = 3_000L
+        private const val BYTES_LOG_MS = 5_000L
+
+        /** Storage pre-flight: 1080p30 is ~4.5 GB per hour. */
+        private const val MIN_FREE_BYTES = 1_073_741_824L // 1 GiB
+        private const val WARN_FREE_BYTES = 4_294_967_296L // 4 GiB
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,8 +67,11 @@ fun RecordScreen() {
     LaunchedEffect(Unit) { if (!granted) permissionLauncher.launch(requiredPermissions()) }
 
     val previewRef = remember { mutableStateOf<PreviewView?>(null) }
-    LaunchedEffect(state.preview) {
-        state.preview?.setSurfaceProvider(previewRef.value?.surfaceProvider)
+    // The service, not the UI, decides when the preview surface may be handed
+    // to CameraX (see CameraRecorder.setUiSurfaceProvider). The UI only says
+    // whether it has a surface at all.
+    DisposableEffect(Unit) {
+        onDispose { Recorder.detachUiSurface(previewRef.value?.surfaceProvider) }
     }
 
     Row(
@@ -76,7 +80,12 @@ fun RecordScreen() {
     ) {
         Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black)) {
             AndroidView(
-                factory = { ctx -> PreviewView(ctx).also { previewRef.value = it } },
+                factory = { ctx ->
+                    PreviewView(ctx).also { view ->
+                        previewRef.value = view
+                        Recorder.attachUiSurface(view.surfaceProvider)
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             if (state.preview == null) {

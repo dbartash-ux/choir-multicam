@@ -36,6 +36,23 @@ object Recorder {
     private val _state = MutableStateFlow(RecorderUiState())
     val state: StateFlow<RecorderUiState> = _state.asStateFlow()
 
+    /**
+     * The activity's `PreviewView` surface provider while it is on screen. The
+     * service — not the UI — decides when it is safe to hand this to CameraX;
+     * see CameraRecorder.setUiSurfaceProvider.
+     */
+    @Volatile
+    var uiSurfaceProvider: Preview.SurfaceProvider? = null
+        private set
+
+    fun attachUiSurface(provider: Preview.SurfaceProvider?) {
+        uiSurfaceProvider = provider
+    }
+
+    fun detachUiSurface(provider: Preview.SurfaceProvider?) {
+        if (uiSurfaceProvider === provider) uiSurfaceProvider = null
+    }
+
     internal fun update(transform: (RecorderUiState) -> RecorderUiState) = _state.update(transform)
     internal fun reset() { _state.value = RecorderUiState() }
 
