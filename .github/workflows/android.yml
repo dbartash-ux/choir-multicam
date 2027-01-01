@@ -53,17 +53,33 @@ jobs:
 
       # Install path on the phone: open the debug-latest release page in the
       # phone browser and download the APK (no adb / no unzip needed).
+      #
+      # Uses the gh CLI with retries: softprops/action-gh-release deletes the
+      # existing asset before uploading, so a single transient API failure left
+      # the release with no APK at all (run 53210292438).
       - name: Publish rolling debug-latest prerelease
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: debug-latest
-          name: Latest debug build
-          body: >
-            Rolling debug build of `${{ github.sha }}`.
-            Install on the phone by opening the asset link below.
-          prerelease: true
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          NOTES="Rolling debug build of ${GITHUB_SHA}. Install on the phone by opening the asset link below."
+          for attempt in 1 2 3; do
+            echo "release publish attempt ${attempt}"
+            if gh release view debug-latest >/dev/null 2>&1; then
+              gh release edit debug-latest --prerelease --title "Latest debug build" --notes "$NOTES" || true
+            else
+              gh release create debug-latest --prerelease --title "Latest debug build" --notes "$NOTES" || true
+            fi
+            if gh release upload debug-latest "$APK" --clobber; then
+              echo "APK uploaded to debug-latest"
+              exit 0
+            fi
+            sleep $((attempt * 10))
+          done
+          echo "release upload failed after 3 attempts" >&2
+          exit 1
 
       - name: Attach APK to versioned release
         if: startsWith(github.ref, 'refs/tags/v')
