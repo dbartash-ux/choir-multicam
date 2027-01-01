@@ -10,6 +10,8 @@ android/.kotlin/
 *.aab
 *.keystore
 *.jks
+# ...except the fixed, public DEBUG key (see android/keystore/README.md)
+!android/keystore/choir-debug.keystore
 
 # ---- Python (editor) ----
 editor/.venv/

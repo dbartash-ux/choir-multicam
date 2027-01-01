@@ -63,6 +63,11 @@ install and the measured timings.
 
 ## Installing on the phone during development
 
+Debug builds are signed with a fixed debug key committed to the repo
+(`android/keystore/README.md`), so each `debug-latest` APK installs **over** the
+previous one. (CI's default debug keystore changes every run, which used to
+force an uninstall before every install.)
+
 1. **No-cable path (recommended):** open the `debug-latest` release page in the
    phone's browser, download the APK, allow "install unknown apps".
 2. **adb over Wireless debugging** (Android 11+):

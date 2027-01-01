@@ -14,11 +14,32 @@ android {
         // foregroundServiceType="camera|microphone" both start at API 29.
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // In CI the run number becomes the version, so every build is a
+        // legitimate upgrade of the previous one on the phone.
+        val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        versionCode = ciRun ?: 1
+        versionName = if (ciRun != null) "0.1.$ciRun" else "0.1.0-dev"
+    }
+
+    signingConfigs {
+        // A fixed, PUBLIC debug key that lives in the repo. CI's default debug
+        // keystore is generated fresh on every run, so every build had a
+        // different signature and had to be uninstalled before reinstalling.
+        // Debug only: a real release key belongs in CI secrets (and its SHA-1
+        // in the Google Cloud project, once Drive upload returns).
+        // SHA-1: D7:56:58:6E:36:9B:66:4D:7A:01:78:09:66:CF:65:0C:0D:61:9F:E0
+        create("fixedDebug") {
+            storeFile = rootProject.file("keystore/choir-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fixedDebug")
+        }
         release {
             // No shrinking in the MVP: keeps builds fast on the Chromebook and
             // the APK is only ever sideloaded during development.
