@@ -144,7 +144,6 @@ class RecordingService : LifecycleService() {
                 cameraRecorder.observeCameraState { state -> diag.log("cameraState=$state") }
                 cameraRecorder.setUiSurfaceProvider(Recorder.uiSurfaceProvider)
                 lastInteractive = powerManager.isInteractive
-                cameraRecorder.onDisplayInteractive(lastInteractive == true)
                 diag.log("camera bound interactive=$lastInteractive uiSurface=${Recorder.uiSurfaceProvider != null}")
                 startHousekeeping()
 
@@ -174,12 +173,24 @@ class RecordingService : LifecycleService() {
         val options = MediaStoreSink.videoOutputOptions(contentResolver, sessionId, deviceDir)
         Recorder.update { it.copy(phase = Phase.RECORDING, elapsedMs = 0, error = null) }
         notifyState()
-        diag.log("START")
-        cameraRecorder.start(options) { event -> onVideoEvent(event) }
-        // In Phase 2 the host plays marker A here, synchronised across phones;
-        // for the single-phone milestone a local chirp already gives Phase 3
-        // something to detect.
-        ChirpPlayer.play(this)
+        diag.log("START videoOnly=true")
+        lifecycleScope.launch {
+            try {
+                cameraRecorder.startVideoOnly(options) { event -> onVideoEvent(event) }
+                // The preview edge is gone from the session now; tell the UI.
+                Recorder.update { it.copy(preview = null) }
+                // In Phase 2 the host plays marker A here, synchronised across
+                // phones; for the single-phone milestone a local chirp already
+                // gives Phase 3 something to detect.
+                ChirpPlayer.play(this@RecordingService)
+                diag.log("record start requested, chirp played")
+            } catch (t: Throwable) {
+                Log.e(TAG, "Start failed", t)
+                diag.log("start failed: $t")
+                Recorder.update { it.copy(phase = Phase.ERROR, error = t.message ?: t.toString()) }
+                notifyState()
+            }
+        }
     }
 
     private fun endRecording() {
@@ -292,7 +303,6 @@ class RecordingService : LifecycleService() {
                 val interactive = powerManager.isInteractive
                 if (interactive != lastInteractive) {
                     lastInteractive = interactive
-                    cameraRecorder.onDisplayInteractive(interactive)
                     diag.log("display interactive=$interactive")
                 }
 

@@ -21,6 +21,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.core.util.Consumer
 import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -52,7 +53,6 @@ class CameraRecorder(
         private set
 
     private var uiSurfaceProvider: Preview.SurfaceProvider? = null
-    private var displayInteractive: Boolean = true
 
     /** Binds the back camera with a preview and an FHD video capture. */
     suspend fun bind(): Preview {
@@ -102,16 +102,9 @@ class CameraRecorder(
     }
 
     /**
-     * The activity's preview surface (null when it has none), and whether the
-     * display is on.
-     *
-     * This is the fix for the Phase 1 device finding: on a Galaxy S22 Ultra the
-     * video track only got frames while the display was on (2 010 frames over
-     * 30 minutes; audio ran the whole time). The PreviewView surface is
-     * destroyed when the display turns off, which stalled the camera session.
-     * Declining the surface ([SurfaceRequest.willNotProvideSurface]) lets
-     * CameraX rebuild the session without the preview edge instead of hanging
-     * on a dead one.
+     * The activity's preview surface while it is on screen (null when the
+     * activity has none). CameraX asks for a surface on every session change,
+     * so this can be swapped at any time.
      */
     fun setUiSurfaceProvider(provider: Preview.SurfaceProvider?) {
         if (provider === uiSurfaceProvider) return
@@ -119,18 +112,13 @@ class CameraRecorder(
         applyPreviewSurface()
     }
 
-    fun onDisplayInteractive(interactive: Boolean) {
-        if (interactive == displayInteractive) return
-        displayInteractive = interactive
-        applyPreviewSurface()
-    }
-
     private fun applyPreviewSurface() {
         val preview = preview ?: return
         val ui = uiSurfaceProvider
-        if (displayInteractive && ui != null) {
+        if (ui != null) {
             preview.setSurfaceProvider(mainExecutor, ui)
         } else {
+            // No UI surface: decline rather than hang on a dead one.
             preview.setSurfaceProvider(mainExecutor) { request -> request.willNotProvideSurface() }
         }
     }
@@ -155,6 +143,32 @@ class CameraRecorder(
             )
             wbLocked = true
         }.onFailure { Log.w(TAG, "Could not lock white balance", it) }
+    }
+
+    /**
+     * Start recording **without** the preview edge in the camera session.
+     *
+     * Device data (Galaxy S22 Ultra, One UI 8 / Android 16): with Preview
+     * bound, the video track stopped ~2.5 s after the display turned off and
+     * never recovered (audio ran on), and re-attaching the preview on wake
+     * produced `CameraState error=4` (fatal). Merely declining the preview
+     * surface (run 2) was not enough. So the preview is removed from the
+     * session before recording starts: a video-only session has no
+     * display-dependent surface to lose. Framing is done while ARMED, when the
+     * preview is still bound.
+     */
+    suspend fun startVideoOnly(
+        outputOptions: MediaStoreOutputOptions,
+        onEvent: (VideoRecordEvent) -> Unit,
+    ): Recording {
+        val provider = provider ?: error("CameraRecorder.start() called before bind()")
+        val currentPreview = preview
+        if (currentPreview != null) {
+            provider.unbind(currentPreview)
+            preview = null
+            delay(VIDEO_ONLY_SETTLE_MS)
+        }
+        return start(outputOptions, onEvent)
     }
 
     fun start(outputOptions: MediaStoreOutputOptions, onEvent: (VideoRecordEvent) -> Unit): Recording {
@@ -189,7 +203,6 @@ class CameraRecorder(
         preview = null
         wbLocked = false
         uiSurfaceProvider = null
-        displayInteractive = true
     }
 
     private suspend fun awaitProvider(): ProcessCameraProvider = suspendCancellableCoroutine { cont ->
@@ -208,5 +221,6 @@ class CameraRecorder(
 
     companion object {
         private const val TAG = "ChoirCamera"
+        private const val VIDEO_ONLY_SETTLE_MS = 500L
     }
 }

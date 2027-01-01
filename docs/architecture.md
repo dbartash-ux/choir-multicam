@@ -44,14 +44,15 @@ Upgrade path if Python-on-device is ever wanted: Chaquopy, for analysis only.
   (see `docs/session-format.md` for why).
 - Records `SystemClock.elapsedRealtimeNanos()` on `VideoRecordEvent.Start` and
   on `Finalize`.
-- **Screen-off handling** (from the Phase 1 device run on a Galaxy S22 Ultra:
-  the video track only got frames while the display was on — 2 010 frames in
-  30 min — while audio ran continuously): the *service* owns the preview
-  surface. When `PowerManager.isInteractive` goes false it sets a provider that
-  declines the surface (`SurfaceRequest.willNotProvideSurface()`) so CameraX
-  rebuilds the session without the preview edge, and restores the UI provider
-  on wake. `Recorder.attachUiSurface()` is how the activity hands over its
-  `PreviewView` provider.
+- **Screen-off handling** — from the Phase 1 device runs on a Galaxy S22 Ultra
+  (One UI 8 / Android 16): with `Preview` bound to the session, the video track
+  stopped ~2.5 s after the display turned off and never recovered, while audio
+  ran on (run 1: 2 010 video frames in 30 min; run 2 with a *declined* preview
+  surface: encoder bytes frozen at 10 017 509 and `CameraState error=4` on
+  wake). So `startVideoOnly()` **unbinds the `Preview` use case before
+  recording starts**: a video-only session has no display-dependent surface to
+  lose. Framing happens while ARMED (preview bound); during RECORDING the
+  `session.log` byte counter proves whether frames are flowing.
 - **`session.log`** — on-device diagnostics next to `take.json` (device info,
   screen state, `CameraState` transitions, encoder byte counter every 5 s,
   stall/resume markers, finalize). The Phase 1 setup has no `adb logcat`, so

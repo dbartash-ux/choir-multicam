@@ -60,8 +60,12 @@ Field semantics that matter:
   Used for coarse ordering only; the audio markers give the real alignment.
 - `clock.estHostEpochMsAtStart` — host wall-clock estimate at start, for
   ordering/naming and human display; not used for sync.
-- `video.rotation` — display rotation; the encoded stream is unrotated. The
-  editor applies it when normalising to a common canvas.
+- `video.rotation` — the *display* rotation at capture time (what CameraX was
+  told to target). It is **not** an instruction to rotate the clip: the S22
+  Ultra test wrote `rotation: 90` while the MP4 has an identity `tkhd` matrix
+  and a 1920x1080 landscape stream. The editor reads rotation from the file
+  itself (tkhd matrix / ffprobe `rotate`) and treats this field as
+  informational.
 - `issues` — free-form non-fatal problems (`audio-focus-lost`,
   `thermal-throttle`, `clock-sync-stale`, ...). The editor should surface them
   and may refuse to use a clip flagged with a hard issue as the master audio.
