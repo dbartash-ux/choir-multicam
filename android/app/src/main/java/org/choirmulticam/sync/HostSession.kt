@@ -57,6 +57,10 @@ class HostSession(
     val allReady: Boolean get() = members.isNotEmpty() && members.values.all { it.ready }
     val allStopped: Boolean get() = members.isNotEmpty() && members.values.all { it.stopped }
 
+    /** True when every phone that ever joined has reported its take. A host
+     *  recording alone (no phones joined) counts as complete once STOPPING. */
+    private val everyoneReported: Boolean get() = members.values.all { it.stopped }
+
     // ---- inbound ---------------------------------------------------------
 
     fun onHello(deviceId: String, label: String, position: String): List<Outbound> {
@@ -153,7 +157,7 @@ class HostSession(
 
     /** Move to STOPPED once every participant has reported its take. */
     fun complete(): Boolean {
-        if (phase == HostPhase.STOPPING && allStopped) {
+        if (phase == HostPhase.STOPPING && everyoneReported) {
             phase = HostPhase.STOPPED
             return true
         }

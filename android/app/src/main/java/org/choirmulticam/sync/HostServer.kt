@@ -46,16 +46,28 @@ class HostServer(
 
     /** Fixes `t0` a lead time ahead and tells the phones. Null if not armed. */
     fun start(): Long? {
+        if (session.phase != HostPhase.ARMED) return null
         val outgoing = session.start(nowNs())
-        if (outgoing.isEmpty()) return null
         dispatch(outgoing)
+        // Null only when the session was not armed; a host with no client
+        // phones still gets a t0 (it records alone).
         return session.t0HostNanos
     }
 
     fun mark(label: String, kind: String, hostEpochMs: Long): Int =
         dispatch(session.mark(label, kind, hostEpochMs))
 
-    fun stop(): Int = dispatch(session.stop(nowNs()))
+    fun stop(): Int {
+        val sent = dispatch(session.stop(nowNs()))
+        // A solo host (no client phones joined) has nobody to report a take, so
+        // the session completes as soon as STOP is dispatched; with clients,
+        // complete() runs when the last STOPPED arrives.
+        if (session.complete()) {
+            log("session complete (no client phones)")
+            onSessionComplete()
+        }
+        return sent
+    }
 
     // ---- inbound -----------------------------------------------------------
 

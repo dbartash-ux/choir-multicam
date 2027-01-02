@@ -48,16 +48,22 @@ import androidx.core.content.ContextCompat
 import org.choirmulticam.capture.Phase
 import org.choirmulticam.capture.Recorder
 import org.choirmulticam.session.TakeIndex
+import org.choirmulticam.sync.Coordination
+import org.choirmulticam.sync.FoundHost
+import org.choirmulticam.sync.HostPhase
+import org.choirmulticam.sync.Role
 import java.util.Locale
 
 /**
- * Phase 1 single-phone recorder: preview, arm/start/stop, and the list of takes
- * already saved to MediaStore. Landscape-only (see AndroidManifest).
+ * Recorder UI. Phase 1's single-phone flow is the "Solo" mode; Phase 2 adds
+ * the two coordination roles (host / client), all in the same landscape screen.
+ * Landscape-only (see AndroidManifest).
  */
 @Composable
 fun RecordScreen() {
     val context = LocalContext.current
     val state by Recorder.state.collectAsState()
+    val coord by Coordination.state.collectAsState()
     var position by remember { mutableStateOf("centre-wide") }
     var granted by remember { mutableStateOf(hasPermissions(context)) }
 
@@ -93,32 +99,50 @@ fun RecordScreen() {
             }
         }
 
-        Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.width(360.dp).verticalScroll(rememberScrollState())) {
             PhaseBadge(state.phase)
             Spacer(Modifier.height(8.dp))
             Text(formatElapsed(state.elapsedMs), style = MaterialTheme.typography.headlineSmall)
 
             Spacer(Modifier.height(8.dp))
-            Controls(
-                phase = state.phase,
-                granted = granted,
+            PositionField(position) { position = it }
+
+            Spacer(Modifier.height(8.dp))
+            RolePicker(
+                coord = coord,
+                enabled = granted,
                 position = position,
-                onPositionChange = { position = it },
+                onHost = { Coordination.startHost(context, position) },
+                onClient = { Coordination.discoverHosts(context, position) },
+                onSolo = { Coordination.disarmClient(context); Recorder.arm(context, position) },
             )
+
+            when (coord.role) {
+                Role.HOST -> HostPanel(coord)
+                Role.CLIENT -> ClientPanel(coord, position)
+                Role.NONE -> SoloControls(state, granted, position)
+            }
 
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { Recorder.playChirp(context) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Play calibration chirp")
             }
-            if (state.phase != Phase.IDLE) {
-                TextButton(onClick = { Recorder.release(context) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Done — release camera")
-                }
+            if (state.phase != Phase.IDLE || coord.role != Role.NONE) {
+                TextButton(
+                    onClick = {
+                        if (coord.role != Role.NONE) Coordination.leave(context) else Recorder.release(context)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Done — release camera") }
             }
 
             state.error?.let {
                 Spacer(Modifier.height(8.dp))
                 Text("Error: $it", color = MaterialTheme.colorScheme.error)
+            }
+            coord.message?.let {
+                Spacer(Modifier.height(4.dp))
+                Text("• $it", style = MaterialTheme.typography.bodySmall)
             }
             state.issues.forEach { Text("issue: $it", style = MaterialTheme.typography.bodySmall) }
 
@@ -129,6 +153,7 @@ fun RecordScreen() {
             state.takeId?.let { Text("take: $it", style = MaterialTheme.typography.bodySmall) }
             state.videoUri?.let { Text("video: $it", style = MaterialTheme.typography.bodySmall) }
             state.sidecarUri?.let { Text("sidecar: $it", style = MaterialTheme.typography.bodySmall) }
+            coord.manifestUri?.let { Text("manifest: $it", style = MaterialTheme.typography.bodySmall) }
 
             Spacer(Modifier.height(12.dp))
             SavedTakes(state.phase)
@@ -137,18 +162,52 @@ fun RecordScreen() {
 }
 
 @Composable
-private fun Controls(phase: Phase, granted: Boolean, position: String, onPositionChange: (String) -> Unit) {
+private fun PositionField(position: String, onPositionChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = position,
+        onValueChange = onPositionChange,
+        label = { Text("Position label") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun RolePicker(
+    coord: org.choirmulticam.sync.CoordinationUiState,
+    enabled: Boolean,
+    position: String,
+    onHost: () -> Unit,
+    onClient: () -> Unit,
+    onSolo: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        RoleButton("Solo", coord.role == Role.NONE, enabled) { onSolo() }
+        RoleButton("Host", coord.role == Role.HOST, enabled) { onHost() }
+        RoleButton("Join", coord.role == Role.CLIENT, enabled) { onClient() }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.RoleButton(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    if (selected) {
+        Button(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f)) { Text(label) }
+    } else {
+        OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f)) { Text(label) }
+    }
+}
+
+@Composable
+private fun SoloControls(state: org.choirmulticam.capture.RecorderUiState, granted: Boolean, position: String) {
     val context = LocalContext.current
-    when (phase) {
+    Spacer(Modifier.height(8.dp))
+    when (state.phase) {
         Phase.IDLE, Phase.SAVED, Phase.ERROR -> {
-            OutlinedTextField(
-                value = position,
-                onValueChange = onPositionChange,
-                label = { Text("Position label") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { Recorder.arm(context, position) },
                 enabled = granted,
@@ -168,6 +227,118 @@ private fun Controls(phase: Phase, granted: Boolean, position: String, onPositio
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Stop") }
+    }
+}
+
+@Composable
+private fun HostPanel(coord: org.choirmulticam.sync.CoordinationUiState) {
+    val context = LocalContext.current
+    Spacer(Modifier.height(8.dp))
+    Text("Host: ${coord.hostSessionId ?: ""} :${coord.hostPort ?: 0}", style = MaterialTheme.typography.titleSmall)
+    Text("phase ${coord.hostPhase.name}", style = MaterialTheme.typography.bodySmall)
+
+    Spacer(Modifier.height(6.dp))
+    Button(onClick = { Coordination.hostArm(context) }, modifier = Modifier.fillMaxWidth()) {
+        Text("Arm all phones")
+    }
+    Spacer(Modifier.height(4.dp))
+    Button(
+        onClick = { Coordination.hostStart(context) },
+        // Clients must all be ready — and there must be at least one phone ready
+        // (the host itself is always recording too, so zero clients is allowed
+        // once the host camera is ARMED).
+        enabled = coord.hostPhase == HostPhase.ARMED &&
+            (coord.participants.isEmpty() || coord.participants.all { it.ready }),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Start recording (t0 = now + 3 s)") }
+    Spacer(Modifier.height(4.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { Coordination.hostMark(context, "Song ${coord.songMarkers.count { it.kind == "song-start" } + 1}", "song-start") },
+            enabled = coord.hostPhase == HostPhase.RECORDING,
+            modifier = Modifier.weight(1f),
+        ) { Text("Song start") }
+        OutlinedButton(
+            onClick = { Coordination.hostMark(context, "Song ${coord.songMarkers.count { it.kind == "song-start" }}", "song-end") },
+            enabled = coord.hostPhase == HostPhase.RECORDING && coord.songMarkers.any { it.kind == "song-start" },
+            modifier = Modifier.weight(1f),
+        ) { Text("Song end") }
+    }
+    Spacer(Modifier.height(4.dp))
+    Button(
+        onClick = { Coordination.hostStop(context) },
+        enabled = coord.hostPhase == HostPhase.RECORDING || coord.hostPhase == HostPhase.ARMED,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Stop all") }
+
+    Spacer(Modifier.height(8.dp))
+    Text("Phones (${coord.participants.size})", style = MaterialTheme.typography.titleSmall)
+    if (coord.participants.isEmpty()) {
+        Text("waiting for phones to join…", style = MaterialTheme.typography.bodySmall)
+    }
+    coord.participants.forEach { p ->
+        val status = when {
+            p.stopped -> "stopped ${p.sizeBytes / 1_048_576} MB"
+            p.ready -> "ready"
+            else -> "joined"
+        }
+        val clock = p.hostOffsetMs?.let { " · offset %.1f ms · rtt %.1f ms".format(it, p.rttMs ?: 0.0) }.orEmpty()
+        Text("${p.label} (${p.position.ifEmpty { "?" }}) — $status$clock", style = MaterialTheme.typography.bodySmall)
+    }
+    if (coord.songMarkers.isNotEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        Text("Markers: ${coord.songMarkers.size}", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ClientPanel(coord: org.choirmulticam.sync.CoordinationUiState, position: String) {
+    val context = LocalContext.current
+    Spacer(Modifier.height(8.dp))
+    val connected = coord.connectedHost
+    if (connected != null) {
+        Text("Connected to ${connected.hostLabel}", style = MaterialTheme.typography.titleSmall)
+        Text("session ${coord.clientSessionId ?: ""}", style = MaterialTheme.typography.bodySmall)
+        coord.clientOffsetMs?.let {
+            Text(
+                "clock offset %.2f ms · rtt %.2f ms".format(it, coord.clientRttMs ?: 0.0),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Text(
+            if (coord.clientArmed) "armed — waiting for START" else "not armed yet",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = { Coordination.disarmClient(context) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Disconnect")
+        }
+    } else {
+        Text("Hosts on this network", style = MaterialTheme.typography.titleSmall)
+        if (coord.hosts.isEmpty()) {
+            Text("searching… (host must be in Host mode)", style = MaterialTheme.typography.bodySmall)
+        }
+        coord.hosts.forEach { host -> HostRow(host, position) }
+        Spacer(Modifier.height(4.dp))
+        OutlinedButton(onClick = { Coordination.discoverHosts(context, position) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Search again")
+        }
+    }
+}
+
+@Composable
+private fun HostRow(host: FoundHost, position: String) {
+    val context = LocalContext.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(host.hostLabel.ifEmpty { host.host }, style = MaterialTheme.typography.bodyMedium)
+            Text("${host.host}:${host.port}", style = MaterialTheme.typography.bodySmall)
+        }
+        Button(onClick = { Coordination.connectHost(context, host, position) }) { Text("Join") }
     }
 }
 

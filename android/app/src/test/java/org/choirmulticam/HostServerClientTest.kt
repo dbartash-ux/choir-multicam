@@ -107,6 +107,31 @@ class HostServerClientTest {
     }
 
     @Test
+    fun `a host with no client phones still completes on stop`() {
+        val session = newSession()
+        val completed = AtomicBoolean(false)
+        val server = HostServer(
+            session = session,
+            port = 0,
+            nowNs = { nowNs },
+            onSessionComplete = { completed.set(true) },
+        )
+        val port = server.bind()
+        try {
+            server.arm()
+            assertEquals(HostPhase.ARMED, session.phase)
+            assertEquals(0, server.arm()) // nobody to tell
+            assertTrue(server.start() != null)
+            server.stop()
+            assertTrue("session must complete without any client phones", completed.get())
+            assertEquals(HostPhase.STOPPED, session.phase)
+            assertTrue(session.manifestDevices().isEmpty())
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
     fun `a client that disconnects stops being ready`() {
         val session = newSession()
         val server = HostServer(session = session, port = 0, nowNs = { nowNs })

@@ -4,9 +4,13 @@ Record a choir performance on several Android phones at once, sync the footage,
 and hand the result to an automated editing pipeline that produces a cut,
 colour-matched, loudness-normalised multi-camera video.
 
-**Status: Phase 1 — single-phone recorder.** The app arms the camera, records
-1080p30 to `Movies/ChoirMulticam/`, writes a `take.json` sidecar and plays the
-calibration chirp. Multi-phone sync (Phase 2) and the editor (Phase 3+) are next.
+**Status: Phase 2 — multi-device sync (implementation landed, on-phone test pending).**
+The single-phone recorder (Phase 1) works: arm, record 1080p30 to
+`Movies/ChoirMulticam/`, write `take.json`, play the calibration chirp. The
+Phase 2 wiring is in the app: **Solo / Host / Join** modes on the recorder
+screen, UDP host discovery, TCP control channel (ARM / START / MARK / STOP), NTP clock sync, chirps A/B scheduled by the host, and `manifest.json` written
+at STOP. The 3-phone exit test (start within 0.5 s, both chirps, pulled folder
+= manifest) still has to be run on real phones. The editor is Phase 3+.
 
 ## Repository layout
 

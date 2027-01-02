@@ -128,6 +128,26 @@ Timing intent: `START` is sent **~3 s before `t0`**. Clients convert
 < 0.5 s; the audio markers do the sample-accurate alignment in post, so the
 radio never has to be perfect.
 
+How the host schedules the two markers (implementation: `sync/ChirpPlan.kt`,
+`capture/RecordingService.kt`):
+
+- Every phone (host included) calls `recorder.start()` **200 ms before `t0`**
+  (`START_MARGIN_NS`) so the first encoded frame is on the clock at `t0`.
+- **Chirp A**: the host plays it at `t0 + 500 ms` (host clock) and records
+  `manifest.chirps[A]`. It is *not* sent as a `MARK`.
+- **Chirp B**: on the operator's STOP, the host plays B, then waits
+  `250 ms (chirp) + 400 ms (tail)` before sending `STOP` and stopping its own
+  recorder — so B is fully inside every clip.
+- `manifest.json` is written by the host **when both** (a) the host's own take
+  is finalized and (b) every client has sent `STOPPED` (i.e. the session is
+  `STOPPED`), into `Download/ChoirMulticam/<sessionId>/manifest.json`.
+- The host's own phone is always one of the cameras: it is armed when the host
+  session starts and its take is `devices[0]` (`role: "host"`) in the manifest.
+- Role wiring: `RecordingService` owns the sockets (`HostServer` /
+  `HostSession` / `BeaconBroadcaster` for host; `BeaconListener` /
+  `ClientAgent` for client) and the `Coordination` state flow is what the UI
+  observes (`ui/RecordScreen.kt`: Solo / Host / Join).
+
 ## 6. Versioning rules
 
 - `schemaVersion` (files) and `v` (messages) are integers, currently `1`.
