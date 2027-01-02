@@ -52,7 +52,9 @@ Upgrade path if Python-on-device is ever wanted: Chaquopy, for analysis only.
   wake). So `startVideoOnly()` **unbinds the `Preview` use case before
   recording starts**: a video-only session has no display-dependent surface to
   lose. Framing happens while ARMED (preview bound); during RECORDING the
-  `session.log` byte counter proves whether frames are flowing.
+  `session.log` byte counter proves whether frames are flowing. Confirmed on the
+  same phone in run 3: bytes kept growing (~10 Mbps) across a 14 s screen-off
+  window, `FINALIZE error=0`, `issues=[]`.
 - **`session.log`** — on-device diagnostics next to `take.json` (device info,
   screen state, `CameraState` transitions, encoder byte counter every 5 s,
   stall/resume markers, finalize). The Phase 1 setup has no `adb logcat`, so

@@ -87,15 +87,38 @@ Also checked from the run-1 clip: `tkhd` matrix is identity, stream is
 1920x1080 landscape — `take.json` `rotation: 90` is the *display* rotation, not
 a rotation to apply (see `docs/session-format.md` §3).
 
-## Fix in progress — video-only recording session
+## Fix — video-only recording session (confirmed in run 3)
 
 `CameraRecorder.startVideoOnly()` unbinds the `Preview` use case before
 `prepareRecording`, so the camera session has no display-dependent surface while
 recording. Preview stays available while `ARMED` for framing; during
 `RECORDING` the UI shows "no preview".
 
-**Retest criterion:** in `session.log`, `status bytes=` must keep growing across
-`display interactive=false` for the whole screen-off window.
+## Run 3 — video-only session, app v0.1.10 (2027-01-01_1810) — PASS
 
-If it still stalls, the remaining variant is binding video-only from the very
-first moment (no preview at all).
+```
+500341523 START videoOnly=true
+500342124 record-start recordedDurationNanos=0
+500346885 status bytes=6119756
+500356938 display interactive=false        <- screen off
+500356939 status bytes=18839961
+500361966 status bytes=25484594
+500366991 status bytes=31865208
+500371008 display interactive=true         <- screen on (14 s later)
+500377037 status bytes=44845248
+500382057 status bytes=51197141
+500385112 FINALIZE error=0 bytes=55053112 stalled=false
+500385139 saved video=content://media/external/video/media/… sidecar=… issues=[]
+```
+
+- Encoder bytes kept growing **monotonically through the whole screen-off
+  window** (≈10 Mbps, ~1.24 MB/s), no `VIDEO STALLED`, `issues` empty.
+- Camera stayed `OPEN` throughout; no `error=` line, no reconfigure.
+- Preview unbind + settle added ~0.5 s between `START` and `record-start`.
+- Confirmed `rotation` varies with how the phone is held (90 in run 2, 270 in a
+  second take at 17:44) while the stream stays 1920x1080 with an identity
+  matrix — further reason to treat `video.rotation` as informational.
+
+Still to do to close Phase 1: one longer soak (10-30 min with the screen off,
+unplugged) to confirm there is no slow degradation or doze-related stall, and a
+look at the resulting clip's sample tables (expect ~30 fps throughout).
