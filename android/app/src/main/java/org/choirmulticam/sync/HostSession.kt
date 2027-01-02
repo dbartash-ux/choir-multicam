@@ -1,5 +1,6 @@
 package org.choirmulticam.sync
 
+import org.choirmulticam.capture.CaptureConfig
 import org.choirmulticam.session.ManifestDevice
 import org.choirmulticam.session.ManifestTake
 import org.json.JSONObject
@@ -108,7 +109,20 @@ class HostSession(
         for ((id, p) in members) {
             members[id] = p.copy(ready = false, startedNanos = null, stopped = false, take = null)
         }
-        val msg = Protocol.encode(Msg.ARM, JSONObject().put("sessionId", sessionId))
+        val config = CaptureConfig()
+        val msg = Protocol.encode(
+            Msg.ARM,
+            JSONObject()
+                .put("sessionId", sessionId)
+                .put(
+                    "config",
+                    JSONObject()
+                        .put("width", config.width)
+                        .put("height", config.height)
+                        .put("fps", config.fps)
+                        .put("bitrateBps", config.bitrateBps),
+                ),
+        )
         return members.keys.map { Outbound(it, msg) }
     }
 

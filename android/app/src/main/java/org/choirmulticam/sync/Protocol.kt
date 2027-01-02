@@ -39,6 +39,8 @@ class Envelope(val type: String, val version: Int, private val body: JSONObject)
 
     fun optLong(key: String): Long? = if (body.has(key)) body.getLong(key) else null
 
+    fun optDouble(key: String): Double? = if (body.has(key)) body.getDouble(key) else null
+
     fun bool(key: String, default: Boolean = false): Boolean = body.optBoolean(key, default)
 
     fun json(): JSONObject = body

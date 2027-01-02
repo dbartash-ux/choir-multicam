@@ -109,17 +109,17 @@ is armed/recording.
 
 | `t` | dir | payload | meaning |
 |---|---|---|---|
-| `HELLO` | C→H | `deviceId, deviceLabel, protocolVersion` | client joins |
+| `HELLO` | C→H | `deviceId, deviceLabel, position, protocolVersion` | client joins |
 | `HELLO_ACK` | H→C | `sessionId, role:"client", clockSyncRequired:true` | accepted |
 | `PING` | C→H | `t1` (client monotonic ns) | clock sync probe |
 | `PONG` | H→C | `t1, t2, t3` (host ns) | client computes offset/RTT |
-| `ARM` | H→C | `sessionId, config{width,height,fps,bitrateBps,audio}` | pre-warm camera, lock AE/AWB |
-| `ARM_ACK` | C→H | `deviceId, ready, hostOffsetMs, rttMs, error?` | ready check |
-| `START` | H→C | `t0HostElapsedNanos` | schedule `recorder.start()` at that host time |
+| `ARM` | H→C | `sessionId, config{width,height,fps,bitrateBps}` | pre-warm camera, lock AWB |
+| `ARM_ACK` | C→H | `deviceId, ready, hostOffsetMs?, rttMs?, error?` | ready check |
+| `START` | H→C | `t0` (host monotonic ns) | schedule `recorder.start()` at that host time |
 | `STARTED` | C→H | `deviceId, elapsedRealtimeNanosAtStart` | camera actually started |
-| `MARK` | H→C | `label, kind, hostElapsedNanos` | song start/end/nudge (operator tap) |
-| `STOP` | H→C | `t1HostElapsedNanos` | finalize clip |
-| `STOPPED` | C→H | `deviceId, take (the take.json object)` | clip closed; sidecar pushed to host for the manifest |
+| `MARK` | H→C | `label, kind, hostEpochMs` | song start/end (operator tap) |
+| `STOP` | H→C | `t1` (host monotonic ns) | finalize clip |
+| `STOPPED` | C→H | `deviceId, take, sizeBytes, durationMs` | clip closed; sidecar pushed to host for the manifest |
 | `ABORT` | H→C | `reason` | discard current take |
 | `ERROR` | both | `code, message` | surfaced in the UI |
 
